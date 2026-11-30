@@ -1,6 +1,5 @@
 # Teams Mic Float
 
-[![CI](https://github.com/merajc/teams-mic-float/actions/workflows/ci.yml/badge.svg)](https://github.com/merajc/teams-mic-float/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Platform](https://img.shields.io/badge/Platform-macOS%2013%2B-lightgrey.svg)]()
 [![Hardware](https://img.shields.io/badge/Hardware-Arduino%20Uno%20%2B%20MAX7219-brightgreen.svg)]()
