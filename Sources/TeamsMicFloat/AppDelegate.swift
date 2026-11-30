@@ -12,6 +12,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var toastController: ToastController?
     private var statusItem: NSStatusItem?
     private var lastVisual: VisualState?
+    private var lastInMeeting = false
     private var terminating = false
 
     init(options: AppOptions) {
@@ -77,6 +78,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         arduinoController.onConnected = { [weak self] in
             Task { @MainActor [weak self] in
                 guard let self, let state = self.controller?.state else { return }
+                // Baseline the call edge so a reconnect mid-meeting does not spin the motor
+                self.lastInMeeting = state.inMeeting
+                if state.inMeeting {
+                    // Reconnected mid-call: no join edge will fire, so set the arm explicitly.
+                    self.arduinoController?.send("CALL")
+                }
                 if state.inMeeting {
                     self.arduinoController?.send(state.muted ? "MUTED" : "UNMUTED")
                 } else {
@@ -86,11 +93,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         controller.onState = { [weak self] state in
-            self?.apply(state)
+            guard let self else { return }
+            self.apply(state)
+            if state.inMeeting && !self.lastInMeeting {
+                self.arduinoController?.send("CALL")
+            }
+            self.lastInMeeting = state.inMeeting
             if state.inMeeting {
-                self?.arduinoController?.send(state.muted ? "MUTED" : "UNMUTED")
+                self.arduinoController?.send(state.muted ? "MUTED" : "UNMUTED")
             } else {
-                self?.arduinoController?.send("OFF")
+                self.arduinoController?.send("OFF")
             }
         }
         controller.onNotice = { [weak self] notice in
@@ -318,6 +330,42 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         windowParent.submenu = windowMenu
         menu.addItem(windowParent)
 
+        // Call indicator servo: manual positioning plus the direction used on a call join.
+        let servoMenu = NSMenu()
+        servoMenu.autoenablesItems = false
+
+        let leftItem = NSMenuItem(
+            title: "Point Left (Idle 0°)",
+            action: #selector(servoLeft),
+            keyEquivalent: ""
+        )
+        leftItem.target = self
+        servoMenu.addItem(leftItem)
+
+        let centreItem = NSMenuItem(
+            title: "Mid Position (90°)",
+            action: #selector(servoCentre),
+            keyEquivalent: ""
+        )
+        centreItem.target = self
+        servoMenu.addItem(centreItem)
+
+        let rightItem = NSMenuItem(
+            title: "Point Right (In Call 180°)",
+            action: #selector(servoRight),
+            keyEquivalent: ""
+        )
+        rightItem.target = self
+        servoMenu.addItem(rightItem)
+
+        let servoParent = NSMenuItem(
+            title: "Call Indicator",
+            action: nil,
+            keyEquivalent: ""
+        )
+        servoParent.submenu = servoMenu
+        menu.addItem(servoParent)
+
         menu.addItem(.separator())
 
         let accessibility = NSMenuItem(
@@ -449,6 +497,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         } catch {
             Log.warn("Could not save floating window mode: \(error.localizedDescription)")
         }
+    }
+
+    @objc private func servoLeft() {
+        arduinoController?.send("LEFT")
+    }
+
+    @objc private func servoCentre() {
+        arduinoController?.send("CENTRE")
+    }
+
+    @objc private func servoRight() {
+        arduinoController?.send("RIGHT")
     }
 
     @objc private func primaryFromMenu() {

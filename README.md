@@ -141,6 +141,64 @@ Connect an Arduino Uno over USB to toggle mute from your desk and display live s
 | **MAX7219 Matrix** | **CLK** | Orange | **Pin 10** | Clock |
 | **Push Button** | Terminal 1 | Any | **Pin 2** | Uses internal `INPUT_PULLUP` (<15ms latency) |
 | **Push Button** | Terminal 2 | Any | **Pin 5** or **GND** | Pin 5 is driven LOW as GND sink (convenient adjacent wiring); board GND pin also works |
+| **SG90 Servo** | **Brown** | Brown | **GND** | Ground — never a D3/D4/D5 sink pin |
+| **SG90 Servo** | **Red** | Red | **5V** | 100 µF electrolytic across red/brown at the servo |
+| **SG90 Servo** | **Orange** | Orange | **Pin 6** | Signal — direct to the pin, not via a rail |
+
+### Call Indicator Servo
+
+An **SG90 micro servo** is the physical "in a call" flag:
+
+| State | Arm position |
+|---|---|
+| App starts / not in a call | **LEFT — `0°`**, and it parks here on every boot |
+| Joined a Teams call | **RIGHT — `180°`** |
+| Call ends | Back to **LEFT — `0°`** |
+
+Muting and unmuting during a call deliberately does **not** move the arm — only joining and leaving do. These are the same triggers that drive the matrix: `CALL` on the join edge, `OFF` when the call ends.
+
+```text
+        Arduino                     Breadboard
+        5V   -------------------->  red rail --+-- servo RED
+                                                +-- 100uF cap (+ long leg)
+
+        GND  -------------------->  blue rail -+-- servo BROWN
+                                                +-- 100uF cap (- short leg / stripe)
+
+        D6   -------------------->  servo ORANGE (straight to the pin)
+```
+
+**Power and safety notes**
+
+- The Servo library claims **Timer1**, which disables hardware PWM on **D9/D10**. D9 is the MAX7219 chip-select and D10 its clock — both driven with `digitalWrite`, so **the matrix is unaffected**.
+- Measured on this hardware, with the matrix lit at intensity `0x04`:
+
+  | Scenario | 5 V rail minimum |
+  |---|---|
+  | Idle, matrix lit | 4.89 V |
+  | 90° swing, matrix lit | 4.00 V |
+  | 90° swing, matrix blanked | 4.06 V |
+  | Held at one position for 3 s, matrix lit | 4.81 V |
+
+  **Moving** costs ~0.9 V; **holding a position** is nearly free. The board never reset in any of these runs.
+- Because holding is cheap, parking at a position is safe. Keep the supplied short single-arm horn: a stalled servo pulls ~700 mA and *will* reset the Uno. If the arm **buzzes** at either end stop, that end is binding — trim `SERVO_IDLE_DEG` / `SERVO_CALL_DEG` by a few degrees.
+- The 100 µF electrolytic absorbs the switching spikes, not the 400 ms sag. Blanking the matrix during a pulse buys only ~60 mV, so the firmware does not bother.
+- Motion is ramped 5° per 12 ms and never blocks: measured `PING`→`PONG` round-trip **2.6 ms while the arm is travelling**.
+- `detach()` is only used by the manual `CENTRE` command. The idle and in-call positions are **held**, because a released arm would go slack and stop being a reliable flag.
+
+**Serial commands**
+
+| Command | Effect |
+|---|---|
+| `CALL` | Sent by the app on the join-a-call edge — points **RIGHT** |
+| `OFF` | Sent when the call ends (and at app start) — parks **LEFT** |
+| `SPIN` | Same as `CALL`, for testing without a meeting |
+| `LEFT` | Manual: park LEFT (`0°`) |
+| `RIGHT` | Manual: point RIGHT (`180°`) |
+| `CENTRE` / `CENTER` | Manual: mid position (`90°`), then releases the servo |
+| `PING` | Replies `PONG` |
+
+**In the app:** the menu bar has a **Call Indicator** submenu with *Point Left (Idle 0°)*, *Mid Position (90°)* and *Point Right (In Call 180°)* — useful for checking travel and for moving the arm by hand. The call behaviour itself needs no configuration.
 
 ### Matrix Visual Themes
 
